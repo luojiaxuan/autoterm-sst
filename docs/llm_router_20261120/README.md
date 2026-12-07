@@ -142,10 +142,10 @@ RASST 论文的 De、Ja 运行（`release_profiles_taurusdata2_20260528T000922Z/
 
 | 产物 | 位置 | revision | 内容与来源 |
 | --- | --- | --- | --- |
-| 1k topic slices（公开，中性名） | HF dataset `gavinlaw/run-inputs-20261120` | `1d5e87adac9c70606df8b0c611ebc4c4240a11d2` | Taurus `/mnt/data2/jiaxuanluo/autoterm_taurus_20261024/slices/prefix_1k` 的十个 1k slice 与 MaxSim 索引；`stage_slices.py` 把路径改成节点上的 `/data/inputs/slices`，元数据里的项目名换成中性词，向量与术语不变 |
+| 1k topic slices（公开） | HF dataset `gavinlaw/autoterm-sst-run-inputs-20261120` | `1d5e87adac9c70606df8b0c611ebc4c4240a11d2` | Taurus `/mnt/data2/jiaxuanluo/autoterm_taurus_20261024/slices/prefix_1k` 的十个 1k slice 与 MaxSim 索引；`stage_slices.py` 把路径改成节点上的 `/data/inputs/slices`，元数据里的项目名换成中性词，向量与术语不变 |
 | ACL 60/60 分段 | HF dataset `gavinlaw/rasst-demo-acl6060-zh-segments`（公开） | `a10a6a9bab8758bdc50607b50c62f060ed623109` | 与 Taurus `/mnt/data2/jiaxuanluo/rasst_eval/acl6060_zh_segments` 同一套文件 |
 | ESO 医学讲座音频 | 不再分发；从 MLLP 下载 `eso_v1.0.tar.gz`（https://github.com/mllpresearch/ESO-dataset，41 GiB，SHA-256 `24529aa4641cdc8b13f235f4fc2a295ab46e159fdaf846e561504ebacd498c6a`），把样本 404、606、545006、596001、605000 转成 16 kHz 单声道 16 位 WAV，存成 `/data/inputs/main/main_result/audio/medicine/sample_<id>_v2/<id>_v2.wav` | — | `scripts/radix_stream_eval/download.py` 下载其余输入后检查这五个文件 |
-| 德语、日语 slice 视图（公开） | 同一仓库 `gavinlaw/run-inputs-20261120` | `91ce34aeb3799880c54ff4e7fd455c9c33fffe26` | `build_language_slices.py`：复用英文端向量，目标取已有译法，没有就取 Wikidata 标签（`fetch_wikidata_labels.py`，2026-11-20 抓取）；每个 slice 的德语条数 368–1,000、日语 411–999，education 德语最少（368） |
+| 德语、日语 slice 视图（公开） | 同一仓库 `gavinlaw/autoterm-sst-run-inputs-20261120` | `91ce34aeb3799880c54ff4e7fd455c9c33fffe26` | `build_language_slices.py`：复用英文端向量，目标取已有译法，没有就取 Wikidata 标签（`fetch_wikidata_labels.py`，2026-11-20 抓取）；每个 slice 的德语条数 368–1,000、日语 411–999，education 德语最少（368） |
 | 三语 LoRA adapter（公开） | HF model `gavinlaw/rasst-speech-llm-cap16-denoise-ttag-lora` | `a82e03699c697b52a69e5702094fb4a7a81aeb52` | `scripts/extract_lora_from_merged.py`；de 用精确 SVD，zh、ja 用随机化 SVD（与精确 SVD 在 256 个 de 模块上最大相对差 0.34%） |
 | run 3 闭环 | 输出 Taurus `/home/jiaxuanluo/autoterm_taurus_20261024_io/runs/r3_*.json`（含 ESO 讲座译文，私有配额已满，状态 `PENDING_HF_UPLOAD`），日志 `runs/r3_logs.tar.gz`；汇总 `run3/*.json` | 代码 `9b31ac1` 起的 `scripts/radix_stream_eval/run.sh`，hyper01 两张 H200 | 每个输出的 sha256 在 `run3/results.json` |
 | 私有输入副本（未完成） | HF dataset `gavinlaw/autoterm-sst-eval-inputs`（私有） | 只有 ACL 分段 | 私有配额已满（403，要求开自动充值），医学音频与 slice 没传上；闭环任务改用上面三个公开仓库 |

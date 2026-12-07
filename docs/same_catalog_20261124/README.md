@@ -9,7 +9,7 @@
 | 249k | 十个话题 slice 各扩到 10,000 条（论文的 1k slice 是它们的前缀），再加 16 个新话题 slice，各约 10,000 条 | 249,218 | 4 万 |
 | 1M | 十个 slice 各扩到约 101,000 条 | 1,000,000 | 约 40 万 |
 
-249k 的 16 个话题与原型在 `configs/same_catalog_topics_26.json`；新 slice 取通用 Wikidata 池的前 16 万对，按“术语, 描述”与话题原型的 BGE-M3 相似度在 16 个新话题之间等量分配，原来十个 slice 不动（`scripts/same_catalog/build.py --scale 260k`）。249k 目录与索引公开在 HF dataset `gavinlaw/run-inputs-20261124`，revision `b6d40739fdb676f2b53930ddee9fd4acaaf22da3`。
+249k 的 16 个话题与原型在 `configs/same_catalog_topics_26.json`；新 slice 取通用 Wikidata 池的前 16 万对，按“术语, 描述”与话题原型的 BGE-M3 相似度在 16 个新话题之间等量分配，原来十个 slice 不动（`scripts/same_catalog/build.py --scale 260k`）。249k 目录与索引公开在 HF dataset `gavinlaw/autoterm-sst-run-inputs-20261124`，revision `b6d40739fdb676f2b53930ddee9fd4acaaf22da3`。
 
 AutoTerm-SST 用论文的路由器原样（Qwen3-4B 字母概率、粘性 HMM、四个活跃 slice），去掉 4,000 条的上限。测试流与打分口径与论文 run 3 相同（`scripts/same_catalog/score.sh`），COMET 用 `eval/streaming_sst/evidence/comet_quality.py`。1M 一档在三张 A6000 上跑（`run_aries.sh`、`drive_aries.sh`），249k 一档在两张 H100 上跑（`run_radix_arms.sh`、`main_radix_arms.sh`），所以只在同一档内比较。
 

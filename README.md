@@ -281,7 +281,7 @@ The test audio is not part of this repository. ACL 60/60 and RealSI are
 public; the oncology lectures come from the ESO test set, which the MLLP group
 distributes. `scripts/radix_stream_eval/download.py` names the five lectures and
 how to prepare them. The screencast and the live demo's *Medicine then ACL*
-sample play 59 seconds of one ESO lecture with ESO's permission; audio excerpt
+sample play an excerpt of one ESO lecture with ESO's permission; audio excerpt
 courtesy of the European School of Oncology (ESO).
 
 ---

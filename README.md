@@ -26,7 +26,7 @@ retrieved term pairs next to each partial translation.
 - **Phone app:** the web interface of a running server installs on iOS and
   Android (see [Phone app](#phone-app)).
 - **Screencast:** [`docs/demo_screencast.mp4`](https://github.com/luojiaxuan/autoterm-sst/blob/main/docs/demo_screencast.mp4)
-  (2 min 12 s, one session of the live demo on the *Medicine then ACL* sample).
+  (2 min 22 s, one narrated session on the *Medicine then ACL* sample).
   Audio excerpt courtesy of the European School of Oncology (ESO).
 - **Mock mode:** one command runs the full web UI and wire protocol on a
   laptop with no GPU and no model download ([Quick start](#quick-start)).

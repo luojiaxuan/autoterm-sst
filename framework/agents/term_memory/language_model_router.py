@@ -13,11 +13,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from typing import Dict, List, Mapping, Optional, Sequence
+import threading
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+# Scorers for several language pairs share one copy of the model on each device: the weights are
+# only read at inference, and the prompt carries the target language.
+_LOADED: Dict[Tuple[str, str], Tuple[Any, Any]] = {}
+_LOAD_LOCK = threading.Lock()
 PROMPT = (
     "A live speech translator is translating a talk from English into {language}. "
     "Below is its most recent {language} output, followed by terminology glossaries, "
@@ -101,13 +107,18 @@ class LanguageModelSliceScorer:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.status = {"status": "loading", "model_id": self.model_id, "device": self.device_name}
-        self._tokenizer = AutoTokenizer.from_pretrained(self.model_id)
-        self._tokenizer.padding_side = "left"
-        self._model = (
-            AutoModelForCausalLM.from_pretrained(self.model_id, dtype=torch.bfloat16)
-            .to(self.device_name)
-            .eval()
-        )
+        key = (self.model_id, self.device_name)
+        with _LOAD_LOCK:
+            if key not in _LOADED:
+                tokenizer = AutoTokenizer.from_pretrained(self.model_id)
+                tokenizer.padding_side = "left"
+                model = (
+                    AutoModelForCausalLM.from_pretrained(self.model_id, dtype=torch.bfloat16)
+                    .to(self.device_name)
+                    .eval()
+                )
+                _LOADED[key] = (tokenizer, model)
+            self._tokenizer, self._model = _LOADED[key]
         self.enabled = True
         self.status = {
             "status": "ready",

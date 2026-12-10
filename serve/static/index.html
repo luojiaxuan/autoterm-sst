@@ -1954,6 +1954,8 @@
         let isSystemAudioCapturing = false;
         let systemAudioStream = null;
         let audioElementConnected = false;
+        // Media elements that have fed a MediaElementSourceNode; an element can feed only one in its lifetime.
+        const connectedMedia = new WeakSet();
         let currentMediaElement = null;
         let audioProcessingActive = false; // 全局音频处理状态标志
 
@@ -2295,10 +2297,9 @@
                         option.selected = pair.id === config.loaded_language_pair;
                         languagePair.appendChild(option);
                     });
-                    // The live single-GPU-pair host serves one checkpoint at a time;
-                    // explain the greyed options instead of letting them look broken.
+                    // Explain greyed options instead of letting them look broken.
                     languagePair.title = anyUnavailable
-                        ? 'This public host currently serves En->Zh, the pair used for the paper\'s main evaluation and the screencast. En->Ja and En->De run on the same system but are not loaded here.'
+                        ? 'Pairs marked offline have no adapter loaded on this server.'
                         : '';
                 }
                 if (Array.isArray(config.glossary_presets) && config.glossary_presets.length > 0) {
@@ -3628,6 +3629,20 @@
         }
 
         // Create media element (audio or video)
+        // A new session builds a new audio graph; loaded media that fed the previous one moves to a fresh element.
+        function replaceConnectedMedia() {
+            const old = currentMediaElement;
+            if (!old || !connectedMedia.has(old)) return;
+            const fresh = document.createElement(old.tagName.toLowerCase());
+            fresh.controls = old.controls;
+            fresh.style.cssText = old.style.cssText;
+            fresh.src = old.src;
+            old.pause();
+            old.replaceWith(fresh);
+            currentMediaElement = fresh;
+            addMediaEventListeners(fresh);
+        }
+
         function createMediaElement(file) {
             // Remove existing media
             const existingMedia = mediaContainer.querySelector('audio, video');
@@ -3652,6 +3667,7 @@
             
             mediaContainer.appendChild(mediaElement);
             currentMediaElement = mediaElement;
+            loadedYoutubeUrl = '';
             const sourceTitle = document.getElementById('sourceTitle');
             if (sourceTitle) sourceTitle.textContent = file.name;
             setSourceCredit('');
@@ -3667,12 +3683,13 @@
         }
 
         // Add event listeners to media element
+        // A session serves one language pair, so a pair picked after the session started needs a new one.
         async function ensureSession() {
-            if (sessionId) return true;
-            updateStatus('Starting session...', 'processing');
+            const current = () => sessionId && sessionLanguagePair === languagePair.value;
+            if (current()) return true;
             loadModel.click();
             for (let i = 0; i < 100; i++) {
-                if (sessionId) return true;
+                if (current()) return true;
                 await new Promise(r => setTimeout(r, 150));
             }
             return false;
@@ -3919,6 +3936,7 @@
                                 audioSource = audioContext.createMediaElementSource(mediaElement);
                                 console.log('New MediaElementSource created');
                                 audioElementConnected = true;
+                                connectedMedia.add(mediaElement);
                             }
                             
                             const originalSampleRate = audioContext.sampleRate;
@@ -4094,12 +4112,15 @@
             }
         }
 
-        // handle play button: prefer a loaded sample/upload, fall back to YouTube.
+        // The URL whose audio is the loaded media, so Play starts it instead of downloading it again.
+        let loadedYoutubeUrl = '';
+
+        // handle play button: start the loaded media unless the URL box names other media to download.
         playBtn.addEventListener("click", async () => {
             const hasYoutubeUrl = youtubeUrl && youtubeUrl.value && youtubeUrl.value.trim();
-            // If a sample or uploaded clip is loaded and no YouTube URL is queued,
-            // just start it — the media element's play handler opens the session.
-            if (currentMediaElement && !hasYoutubeUrl) {
+            const queuedUrl = hasYoutubeUrl && youtubeUrl.value.trim() !== loadedYoutubeUrl;
+            // The media element's play handler opens the session.
+            if (currentMediaElement && !queuedUrl) {
                 try {
                     await currentMediaElement.play();
                 } catch (e) {
@@ -4112,17 +4133,18 @@
                 updateStatus('Load a sample or an audio/video file first, or paste a YouTube URL.', 'ready');
                 return;
             }
-            if (!sessionId && !(await ensureSession())) {
+            if (!(await ensureSession())) {
                 updateStatus('Could not start a session — check the server.', 'error');
                 return;
             }
 
             // Show loading state before requesting backend
-            updateStatus("downloading audio first due to Youtube sandbox protection", "processing");
+            updateStatus("Downloading the YouTube audio...", "processing");
 
+            const url = youtubeUrl.value.trim();
             try {
                 const response = await fetch('/download_youtube?' + new URLSearchParams({
-                    url: youtubeUrl.value,
+                    url,
                     session_id: sessionId
                 }), {
                     method: 'POST'
@@ -4150,6 +4172,7 @@
                 // Reuse upload logic
                 const file = new File([blob], fileType.startsWith('video/') ? 'youtube_video.mp4' : 'youtube_audio.mp4', { type: fileType });
                 createMediaElement(file);
+                loadedYoutubeUrl = url;
                 translationInitialized = false;
                 updateStatus('Audio loaded from YouTube. Press play to start translation.', 'ready');
                 resetIdleTimer();
@@ -4427,6 +4450,11 @@
         }
         updateGlossaryMeta();
 
+        // Picking another pair switches a running session at once; without a session the pick waits for the first play.
+        languagePair.addEventListener('change', () => {
+            if (sessionId && languagePair.value !== sessionLanguagePair) loadModel.click();
+        });
+
         loadModel.addEventListener('click', async () => {
             // Cheap path: same session, same language pair, latency-only change.
             if (sessionId && languagePair.value === sessionLanguagePair) {
@@ -4449,8 +4477,13 @@
                 }
             }
             try {
+                const switching = sessionId !== null;
                 await cleanupSession();
-                updateStatus(sessionId === null ? 'Starting session...' : 'Switching language pair (reloading model)...', 'processing');
+                if (switching) {
+                    clearTranslationOutput();
+                    replaceConnectedMedia();
+                }
+                updateStatus(switching ? 'Switching language pair...' : 'Starting session...', 'processing');
                 
                 // 在Electron环境中，立即显示翻译窗口以提供反馈
                 if (isElectron) {
@@ -4557,6 +4590,7 @@
             const file = event.target.files[0];
             if (file) {
                 createMediaElement(file);
+                youtubeUrl.value = '';
                 translationInitialized = false;
                 updateStatus('Audio loaded. Press play to start translation.', 'ready');
                 resetIdleTimer();
@@ -4590,6 +4624,7 @@
                     const blob = await resp.blob();
                     const file = new File([blob], name, { type: 'audio/wav' });
                     createMediaElement(file);
+                    youtubeUrl.value = '';
                     btn.classList.add('active');
                     const sourceTitle = document.getElementById('sourceTitle');
                     if (sourceTitle) sourceTitle.textContent = title;
@@ -4703,10 +4738,9 @@
 
         async function startMicrophone() {
             try {
-                if (!sessionId) {
-                    micStatus.textContent = 'Please load a model first';
-                    console.warn('Microphone access attempted without loaded model');
-                    updateStatus('Please load a model first', 'error');
+                if (!(await ensureSession())) {
+                    micStatus.textContent = 'Could not start a session';
+                    updateStatus('Could not start a session — check the server.', 'error');
                     return;
                 }
                 
@@ -5123,8 +5157,8 @@
         // System Audio Capture functionality
         async function startSystemAudioCapture() {
             try {
-                if (!sessionId) {
-                    updateStatus('Please load a model first', 'error');
+                if (!(await ensureSession())) {
+                    updateStatus('Could not start a session — check the server.', 'error');
                     return;
                 }
                 

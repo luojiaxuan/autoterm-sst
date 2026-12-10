@@ -249,6 +249,9 @@ class OmniConfig:
     sglang_base_url: str = "http://127.0.0.1:8100"
     sglang_timeout_sec: float = 900.0
     vllm_serve_base_url: str = "http://127.0.0.1:8200"
+    # Model name sent to the external server. One multi-LoRA vllm serve process exposes each
+    # language pair's adapter under its own name; empty keeps the template's name.
+    served_model_name: str = ""
 
     segment_sec: float = 1.92
     # latency-multiplier streaming: chunk = base_segment_sec * lm (lm in 1..4 ->
@@ -632,6 +635,10 @@ class OmniAgent(Agent):
                 **({"served_model_name": served} if served else {}),
             )
         self.config = config if config is not None else OmniConfig.from_env(self.template)
+        if self.config.served_model_name:
+            import dataclasses  # noqa: WPS433
+
+            self.template = dataclasses.replace(self.template, served_model_name=self.config.served_model_name)
         self._manifest = manifest
         self.prompt = PromptBuilder(
             system_prompt_style=self.config.system_prompt_style,

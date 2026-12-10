@@ -16,11 +16,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from framework.agents.glossary import LANGUAGE_PAIRS  # noqa: E402
 from framework.agents.omni import OmniAgent, OmniConfig  # noqa: E402
 from framework.agents.plugins.backends import get_template  # noqa: E402
 from framework.agents.term_memory.manifest import TermMemoryManifest  # noqa: E402
 from framework.app import create_app  # noqa: E402
-from framework.router import AgentRouter  # noqa: E402
+from framework.router import AgentRouter, language_agent_key  # noqa: E402
 
 
 DEFAULT_PRESETS = "acl_tagged_gs10k,acl_tagged_gs100k,acl_tagged_gs500k,acl_tagged_gs1m"
@@ -40,6 +41,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Serve the same model without retrieval or term maps (the InfiniSST condition).",
     )
     parser.add_argument("--required-presets", default=DEFAULT_PRESETS)
+    parser.add_argument(
+        "--language-adapters",
+        default="",
+        help="serve several language pairs from one multi-LoRA vllm serve process: "
+        "'English -> Chinese=zh;English -> German=de' maps each pair to the served name of its adapter; "
+        "the first pair is the default. Empty serves English -> Chinese under the template's model name.",
+    )
     parser.add_argument("--vllm-tp-size", type=int, default=1)
     parser.add_argument(
         "--vllm-serve-url",
@@ -134,6 +142,24 @@ def _required_presets(raw: str) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def language_adapters(raw: str) -> dict[str, str]:
+    """Map each served language pair to its adapter's served model name ('' keeps the template's)."""
+    if not raw.strip():
+        return {"English -> Chinese": ""}
+    adapters: dict[str, str] = {}
+    for item in raw.split(";"):
+        if not item.strip():
+            continue
+        pair, sep, name = item.partition("=")
+        pair, name = pair.strip(), name.strip()
+        if not sep or not name:
+            raise ValueError(f"--language-adapters entry {item!r} is not 'pair=served name'")
+        if pair not in LANGUAGE_PAIRS:
+            raise ValueError(f"unknown language pair {pair!r}; known: {sorted(LANGUAGE_PAIRS)}")
+        adapters[pair] = name
+    return adapters
+
+
 def configure_vllm_runtime(args: argparse.Namespace) -> None:
     extra_paths = [str(path) for path in getattr(args, "extra_python_path", ())]
     python_paths = [str(args.vllm_compat_dir), str(PROJECT_ROOT), *extra_paths]
@@ -176,13 +202,15 @@ def validate_inputs(args: argparse.Namespace, manifest: TermMemoryManifest) -> l
         if not path.is_dir():
             raise NotADirectoryError(path)
     presets = _required_presets(args.required_presets)
-    for preset in presets:
-        snapshot = manifest.snapshot_for(preset, "zh")
-        if snapshot is None:
-            raise ValueError(f"manifest has no en-zh snapshot for {preset}")
-        for path in (snapshot.terms_path, snapshot.index_path("maxsim")):
-            if not path or not Path(path).is_file():
-                raise FileNotFoundError(f"{preset}: {path}")
+    for pair in language_adapters(args.language_adapters):
+        lang = LANGUAGE_PAIRS[pair]["lang_code"]
+        for preset in presets:
+            snapshot = manifest.snapshot_for(preset, lang)
+            if snapshot is None:
+                raise ValueError(f"manifest has no en-{lang} snapshot for {preset}")
+            for path in (snapshot.terms_path, snapshot.index_path("maxsim")):
+                if not path or not Path(path).is_file():
+                    raise FileNotFoundError(f"{preset} en-{lang}: {path}")
     default_preset = str(args.autoterm_default_preset or presets[0])
     if args.autoterm_policy != "fixed" and default_preset not in presets:
         raise ValueError("--autoterm-default-preset must be included in --required-presets")
@@ -193,13 +221,16 @@ def build_agent(
     args: argparse.Namespace,
     manifest: TermMemoryManifest,
     presets: Sequence[str],
+    language_pair: str = "English -> Chinese",
+    served_model_name: str = "",
 ) -> OmniAgent:
     template = get_template("qwen3_omni")
     autoterm_policy = str(getattr(args, "autoterm_policy", "fixed"))
     autoterm_enabled = autoterm_policy != "fixed"
     default_preset = str(getattr(args, "autoterm_default_preset", "") or presets[0])
     config = OmniConfig(
-        language_pair="English -> Chinese",
+        language_pair=language_pair,
+        served_model_name=served_model_name,
         vllm_model_path=str(args.model_path),
         vllm_tp_size=args.vllm_tp_size,
         gpu_memory_utilization=args.gpu_memory_utilization,
@@ -300,8 +331,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.rag_device,
         args.vllm_tp_size,
     )
-    agent = build_agent(args, manifest, presets)
-    router = AgentRouter({"RASST": agent}, default_agent="RASST")
+    agents = {
+        language_agent_key("RASST", pair): build_agent(args, manifest, presets, pair, name)
+        for pair, name in language_adapters(args.language_adapters).items()
+    }
+    router = AgentRouter(agents, default_agent=next(iter(agents)))
     uvicorn.run(create_app(router), host=args.host, port=args.port, log_level=args.log_level)
     return 0
 

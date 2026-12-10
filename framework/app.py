@@ -17,11 +17,10 @@ Control endpoints are thin shims that forward an opaque message to the agent via
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
-import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -38,6 +37,31 @@ from framework.agent import EVENT_ERROR, EVENT_STATUS, TranslationEvent
 from framework.router import AgentRouter
 
 logger = logging.getLogger(__name__)
+
+# A quick Cloudflare tunnel ends a request after 100 s, so a slower download is reported instead.
+YOUTUBE_TIMEOUT_SEC = 90.0
+AUDIO_MEDIA_TYPES = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg"}
+
+
+def download_youtube_audio(url: str, stem: Path) -> Path:
+    """Fetch the audio track of a YouTube video to ``stem.<ext>``; the page only plays the sound."""
+    import yt_dlp
+
+    options = {
+        "format": "bestaudio[ext=m4a]/bestaudio",
+        "outtmpl": f"{stem}.%(ext)s",
+        "overwrites": True,
+        "nopart": True,
+        "quiet": True,
+        "noprogress": True,
+        "socket_timeout": 30,
+    }
+    cookies = os.environ.get("RASST_YT_COOKIES")
+    if cookies:
+        options["cookiefile"] = cookies
+    with yt_dlp.YoutubeDL(options) as ydl:
+        info = ydl.extract_info(url, download=True)
+        return Path(ydl.prepare_filename(info))
 
 STATIC_DIR = Path(__file__).resolve().parents[1] / "serve" / "static"
 
@@ -231,23 +255,19 @@ def create_app(router: AgentRouter) -> FastAPI:
             return {"error": "Missing URL parameter"}
         out_dir = Path(os.environ.get("RASST_YT_TMP_DIR", tempfile.gettempdir()))
         out_dir.mkdir(parents=True, exist_ok=True)
-        output_path = out_dir / f"video_{session_id}.mp4"
-        cmd = [sys.executable, "-m", "yt_dlp"]
-        cookies = os.environ.get("RASST_YT_COOKIES")
-        if cookies:
-            cmd.append(f"--cookies={cookies}")
-        cmd += [
-            "-f", "bestvideo+bestaudio/best",
-            "--merge-output-format", "mp4",
-            "--no-continue", "--no-part",
-            "-o", str(output_path),
-            url,
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode != 0 or not output_path.exists():
-            return {"error": f"yt-dlp error: {result.stderr[:2000]}"}
-        background_tasks.add_task(os.remove, str(output_path))
-        return FileResponse(str(output_path), media_type="video/mp4", filename=output_path.name)
+        # yt-dlp runs in a worker thread so that streaming sessions keep being served meanwhile.
+        try:
+            path = await asyncio.wait_for(
+                asyncio.to_thread(download_youtube_audio, url, out_dir / f"youtube_{session_id}"),
+                timeout=YOUTUBE_TIMEOUT_SEC,
+            )
+        except asyncio.TimeoutError:
+            return {"error": f"the YouTube download took longer than {YOUTUBE_TIMEOUT_SEC:.0f} s"}
+        except Exception as exc:  # noqa: BLE001 - yt-dlp reports network and extraction failures this way
+            return {"error": f"yt-dlp error: {str(exc)[:2000]}"}
+        background_tasks.add_task(os.remove, str(path))
+        media_type = AUDIO_MEDIA_TYPES.get(path.suffix, "application/octet-stream")
+        return FileResponse(str(path), media_type=media_type, filename=path.name)
 
     # -------------------------------------------------------------- websocket
     @app.websocket("/wss/{session_id}")
@@ -274,7 +294,6 @@ def create_app(router: AgentRouter) -> FastAPI:
 
         await send_status("READY: framework ready")
 
-        import asyncio
 
         async def sender() -> None:
             while True:

@@ -31,6 +31,11 @@ DEFAULT_ORPHAN_TIMEOUT_SEC = 300.0
 ORPHAN_SWEEP_INTERVAL_SEC = 30.0
 
 
+def language_agent_key(agent_type: str, language_pair: str) -> str:
+    """Router key of an agent that serves one language pair of an agent type."""
+    return f"{agent_type}@{language_pair}"
+
+
 @dataclass
 class SessionRecord:
     session_id: str
@@ -120,7 +125,11 @@ class AgentRouter:
             pass
 
     # ------------------------------------------------------------------ routing
-    def _pick_agent(self, agent_type: Optional[str]) -> Tuple[str, Agent]:
+    def _pick_agent(self, agent_type: Optional[str], language_pair: Optional[str] = None) -> Tuple[str, Agent]:
+        if agent_type and language_pair:
+            key = language_agent_key(agent_type, language_pair)
+            if key in self.agents:
+                return key, self.agents[key]
         if agent_type and agent_type in self.agents:
             return agent_type, self.agents[agent_type]
         # Fall back to the default agent (single-agent deployments, or an
@@ -133,7 +142,7 @@ class AgentRouter:
         suffix = client_id or uuid.uuid4().hex[:8]
         stamp = int(time.time() * 1000)
         token = uuid.uuid4().hex[:6]
-        parts = [agent_name]
+        parts = [agent_name.split("@", 1)[0]]
         if lang:
             parts.append(lang)
         parts.extend([suffix, f"{stamp}{token}"])
@@ -141,7 +150,7 @@ class AgentRouter:
 
     async def open_session(self, config: Dict[str, Any]) -> Tuple[str, SessionInfo]:
         agent_type = config.get("agent_type")
-        agent_name, agent = self._pick_agent(agent_type)
+        agent_name, agent = self._pick_agent(agent_type, config.get("language_pair"))
         session_id = self._new_session_id(agent_name, config)
 
         record = SessionRecord(

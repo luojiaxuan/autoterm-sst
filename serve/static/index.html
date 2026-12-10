@@ -1290,6 +1290,8 @@
             font-size: 14px; font-weight: 550;
         }
         body.ui2 .ui2-architecture svg { color: var(--accent); }
+        body.ui2 .ui2-header-chips { display: flex; gap: 8px; }
+        body.ui2 .ui2-hosted[hidden] { display: none; }
 
         /* Panels and shared controls */
         body.ui2 .ui2-panel {
@@ -1737,9 +1739,15 @@
                     <div class="ui2-tagline">Streaming speech translation that finds its own terminology</div>
                 </div>
             </div>
-            <div class="ui2-architecture">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 8.5l3 7m6-7-3 7M8.5 6h7"/></svg>
-                Speech LLM + MaxSim RAG
+            <div class="ui2-header-chips">
+                <div class="ui2-architecture">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 8.5l3 7m6-7-3 7M8.5 6h7"/></svg>
+                    Speech LLM + MaxSim RAG
+                </div>
+                <div class="ui2-architecture ui2-hosted" id="hostedOn" hidden>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>
+                    <span id="hostedOnText"></span>
+                </div>
             </div>
         </header>
 
@@ -2267,6 +2275,16 @@
                     buildGlossary.textContent = 'Apply';
                 }
             }
+        }
+
+        // A deployment can name its hardware in static/deployment.json, e.g. {"hosted_on": "2× NVIDIA RTX A6000"}.
+        async function loadDeploymentNote() {
+            const response = await fetch('/static/deployment.json', { cache: 'no-store' });
+            if (!response.ok) return;
+            const note = await response.json();
+            if (!note.hosted_on) return;
+            document.getElementById('hostedOnText').textContent = `Hosted on ${note.hosted_on}`;
+            document.getElementById('hostedOn').hidden = false;
         }
 
         async function loadServerConfig() {
@@ -5795,6 +5813,7 @@
                 
                 ensureClientId();
                 loadServerConfig();
+                loadDeploymentNote();
                 refreshTermMemoryStatus();
                 checkBackendAvailability();
                 if (isMinimized) {

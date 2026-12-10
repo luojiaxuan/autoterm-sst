@@ -56,3 +56,6 @@ checkpoints/
 *.bbl
 *.blg
 *.synctex.gz
+
+# Per-deployment hardware note read by the web UI
+serve/static/deployment.json
